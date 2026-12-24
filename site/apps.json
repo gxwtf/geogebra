@@ -1,12 +1,62 @@
 [
-  { "id": "classic", "label": "经典版" },
-  { "id": "graphing", "label": "图形计算器" },
-  { "id": "geometry", "label": "几何" },
-  { "id": "3d", "label": "3D 计算器" },
-  { "id": "cas", "label": "CAS 计算器" },
-  { "id": "spreadsheet", "label": "表格" },
-  { "id": "probability", "label": "概率" },
-  { "id": "scientific", "label": "科学计算器" },
-  { "id": "notes", "label": "笔记" },
-  { "id": "suite", "label": "计算器套件" }
+  {
+    "id": "classic",
+    "label": "经典版",
+    "badge": "经",
+    "desc": "代数、几何、函数、表格、CAS、3D 一体化"
+  },
+  {
+    "id": "graphing",
+    "label": "图形计算器",
+    "badge": "图",
+    "desc": "绘制函数与方程，分析图像与关键点"
+  },
+  {
+    "id": "geometry",
+    "label": "几何",
+    "badge": "几",
+    "desc": "平面几何作图、测量与动态演示"
+  },
+  {
+    "id": "3d",
+    "label": "3D 计算器",
+    "badge": "3D",
+    "desc": "三维立体几何、曲面与空间作图"
+  },
+  {
+    "id": "cas",
+    "label": "CAS 计算器",
+    "badge": "CAS",
+    "desc": "符号计算、求导、积分与方程求解"
+  },
+  {
+    "id": "spreadsheet",
+    "label": "表格",
+    "badge": "表",
+    "desc": "电子表格、统计与数据分析"
+  },
+  {
+    "id": "probability",
+    "label": "概率",
+    "badge": "概",
+    "desc": "概率分布、统计模拟与数据可视化"
+  },
+  {
+    "id": "scientific",
+    "label": "科学计算器",
+    "badge": "科",
+    "desc": "科学计算、单位与函数计算"
+  },
+  {
+    "id": "notes",
+    "label": "笔记",
+    "badge": "记",
+    "desc": "数学笔记、手写输入与图形混排"
+  },
+  {
+    "id": "suite",
+    "label": "计算器套件",
+    "badge": "套",
+    "desc": "图形、几何、代数、表格、3D 多视图组合"
+  }
 ]

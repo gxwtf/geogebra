@@ -184,6 +184,27 @@ async function main() {
     });
     log('浏览器已启动');
 
+    // 1.5) 应用选择页检查（PWA 启动页）
+    {
+      const launchCtx = await browser.newContext({ viewport: { width: 1200, height: 800 } });
+      const lp = await launchCtx.newPage();
+      try {
+        const errs = [];
+        lp.on('pageerror', (e) => errs.push(e.message));
+        await lp.goto(`${base}/`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+        await lp.waitForSelector('.app-card', { timeout: 10000 });
+        const cards = await lp.$$eval('.app-card', (nodes) => nodes.map((n) => ({ href: n.getAttribute('href'), app: n.dataset.app })));
+        if (cards.length !== apps.length) fail(`应用选择页卡片数量 ${cards.length}，期望 ${apps.length}`);
+        for (const app of apps) {
+          if (!cards.some((c) => c.app === app.id && c.href === `/?app=${app.id}`)) fail(`应用选择页缺少 ${app.id}`);
+        }
+        if (errs.length) fail(`应用选择页错误：${errs.slice(0, 2).join(' | ')}`);
+        log(`应用选择页检查通过（${cards.length} 个应用入口）`);
+      } finally {
+        await launchCtx.close().catch(() => {});
+      }
+    }
+
     // 2) 全 app 加载检查
     const appsToTest = args.quick ? apps.filter((a) => ['classic', 'graphing', 'geometry', '3d', 'cas'].includes(a.id)) : apps;
     const ctx = await browser.newContext({ viewport: { width: 1200, height: 800 } });
@@ -281,6 +302,23 @@ async function main() {
           return { keys, n, paths: paths.sort() };
         });
         log(`  离线检查：缓存 ${cacheEntries.n} 项，切换断网并刷新`);
+        // 模拟软键盘弹出导致的视口收缩：全屏容器高度应跟随，且 GeoGebra 仍可计算
+        await page.setViewportSize({ width: 390, height: 460 });
+        await page.waitForTimeout(500);
+        const shrunk = await page.evaluate(() => {
+          const stage = document.querySelector('#stage');
+          window.ggbApplet.evalCommand('smoke_kb=4+5');
+          return {
+            innerH: Math.round(window.innerHeight),
+            vvH: Math.round(window.visualViewport ? window.visualViewport.height : window.innerHeight),
+            stageH: Math.round(stage.getBoundingClientRect().height),
+            value: window.ggbApplet.getValue('smoke_kb'),
+          };
+        });
+        if (shrunk.value !== 9) fail(`视口收缩后计算异常：${JSON.stringify(shrunk)}`);
+        if (Math.abs(shrunk.stageH - shrunk.vvH) > 2) fail(`视口收缩后全屏容器高度未跟随：${JSON.stringify(shrunk)}`);
+        await page.setViewportSize({ width: 1100, height: 800 });
+        await page.waitForTimeout(400);
         if (!cacheEntries.n) fail('SW 缓存为空');
         await offlineCtx.setOffline(true);
         await page.reload({ waitUntil: 'domcontentloaded', timeout: READY_TIMEOUT });

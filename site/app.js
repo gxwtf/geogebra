@@ -1,4 +1,4 @@
-/* 广学 GeoGebra PWA 壳：应用切换 + 本地作品库 + Service Worker 注册 */
+/* 广学 GeoGebra PWA：应用选择页 + 全屏应用页 + 本地作品库 + Service Worker */
 (() => {
   'use strict';
 
@@ -7,38 +7,47 @@
   const DB_VERSION = 1;
   const STORE = 'works';
   const FALLBACK_APPS = [
-    { id: 'classic', label: '经典版' },
-    { id: 'graphing', label: '图形计算器' },
-    { id: 'geometry', label: '几何' },
-    { id: '3d', label: '3D 计算器' },
-    { id: 'cas', label: 'CAS 计算器' },
-    { id: 'spreadsheet', label: '表格' },
-    { id: 'probability', label: '概率' },
-    { id: 'scientific', label: '科学计算器' },
-    { id: 'notes', label: '笔记' },
+    { id: 'classic', label: '经典版', badge: '经', desc: '代数、几何、函数、表格、CAS、3D 一体化' },
+    { id: 'graphing', label: '图形计算器', badge: '图', desc: '绘制函数与方程，分析图像与关键点' },
+    { id: 'geometry', label: '几何', badge: '几', desc: '平面几何作图、测量与动态演示' },
+    { id: '3d', label: '3D 计算器', badge: '3D', desc: '三维立体几何、曲面与空间作图' },
+    { id: 'cas', label: 'CAS 计算器', badge: 'CAS', desc: '符号计算、求导、积分与方程求解' },
+    { id: 'spreadsheet', label: '表格', badge: '表', desc: '电子表格、统计与数据分析' },
+    { id: 'probability', label: '概率', badge: '概', desc: '概率分布、统计模拟与数据可视化' },
+    { id: 'scientific', label: '科学计算器', badge: '科', desc: '科学计算、单位与函数计算' },
+    { id: 'notes', label: '笔记', badge: '记', desc: '数学笔记、手写输入与图形混排' },
+    { id: 'suite', label: '计算器套件', badge: '套', desc: '图形、几何、代数、表格、3D 多视图组合' },
   ];
 
   const $ = (sel) => document.querySelector(sel);
   const els = {
-    appSelect: $('#app-select'),
-    btnLibrary: $('#btn-library'),
+    launcher: $('#launcher'),
+    appGrid: $('#app-grid'),
+    btnLibraryHome: $('#btn-library-home'),
     btnInstall: $('#btn-install'),
     stage: $('#stage'),
     ggbElement: $('#ggb-element'),
+    appBar: $('#app-bar'),
+    btnHome: $('#btn-home'),
+    btnLibrary: $('#btn-library'),
+    btnFullscreen: $('#btn-fullscreen'),
     loading: $('#loading'),
     loadingTitle: $('#loading-title'),
     loadingSub: $('#loading-sub'),
     overlay: $('#overlay'),
     library: $('#library'),
     btnCloseLibrary: $('#btn-close-library'),
+    drawerToolbar: $('#drawer-toolbar'),
     btnSave: $('#btn-save'),
     btnSaveAs: $('#btn-save-as'),
     btnNew: $('#btn-new'),
     fileImport: $('#file-import'),
     btnExportCurrent: $('#btn-export-current'),
     currentInfo: $('#current-info'),
+    worksHint: $('#works-hint'),
     worksList: $('#works-list'),
     versionLabel: $('#version-label'),
+    versionLabelHome: $('#version-label-home'),
     nameDialog: $('#name-dialog'),
     nameForm: $('#name-form'),
     nameDialogTitle: $('#name-dialog-title'),
@@ -47,8 +56,8 @@
   };
 
   let APPS = FALLBACK_APPS;
-  let appName = 'classic';
-  let appNameResolved = false;
+  let inAppMode = false;
+  let appName = null;
   let swControllerReady = false;
   let appletReady = false;
   let pendingOpenWork = null;
@@ -61,10 +70,11 @@
   let dbError = null;
   let installPromptEvent = null;
   let toastTimer = null;
+  let resizeTimer = null;
 
   const hadController = !!(navigator.serviceWorker && navigator.serviceWorker.controller);
 
-  // 尽量早注册 SW；在首访时等它接管页面后再注入 GeoGebra，这样首访加载的资源会直接进缓存。
+  // 尽量早注册 SW；首访时等它接管页面后再注入 GeoGebra，这样首访加载的资源会直接进缓存。
   // 已被 SW 控制（例如离线重载）时立即放行，不等待可能失败的 register() 网络请求。
   const swReadyPromise = (async () => {
     if (!('serviceWorker' in navigator)) return false;
@@ -289,6 +299,42 @@
     });
   }
 
+  // ---------------------------------------------------------------- 应用选择页
+  function renderLauncher() {
+    if (!els.appGrid) return;
+    els.appGrid.textContent = '';
+    for (const app of APPS) {
+      const card = document.createElement('a');
+      card.className = 'app-card';
+      card.href = `/?app=${encodeURIComponent(app.id)}`;
+      card.dataset.app = app.id;
+      card.setAttribute('aria-label', `打开 ${app.label}`);
+
+      const top = document.createElement('div');
+      top.className = 'app-card-top';
+
+      const badge = document.createElement('span');
+      badge.className = 'app-badge';
+      badge.setAttribute('aria-hidden', 'true');
+      badge.textContent = app.badge || app.label.slice(0, 1);
+
+      const title = document.createElement('h2');
+      title.textContent = app.label;
+      top.append(badge, title);
+
+      const desc = document.createElement('p');
+      desc.className = 'app-card-desc';
+      desc.textContent = app.desc || '';
+
+      const go = document.createElement('span');
+      go.className = 'app-card-go';
+      go.textContent = '打开';
+
+      card.append(top, desc, go);
+      els.appGrid.appendChild(card);
+    }
+  }
+
   // ---------------------------------------------------------------- 作品库 UI
   function updateCurrentInfo() {
     if (!els.currentInfo) return;
@@ -319,7 +365,11 @@
     if (!works.length) {
       const empty = document.createElement('div');
       empty.className = 'works-empty';
-      empty.textContent = dbError ? `本地作品库不可用：${dbError.message}` : '还没有保存的作品。在应用中点击「保存」即可存入本机作品库。';
+      empty.textContent = dbError
+        ? `本地作品库不可用：${dbError.message}`
+        : inAppMode
+          ? '还没有保存的作品。在应用中点击「保存」即可存入本机作品库。'
+          : '还没有保存的作品。进入任意应用后点击「作品 → 保存」即可存入本机作品库。';
       els.worksList.appendChild(empty);
       return;
     }
@@ -395,6 +445,7 @@
   }
 
   function updateUrlWithOpen(id) {
+    if (!inAppMode) return;
     try {
       const url = new URL(window.location.href);
       url.searchParams.set('app', appName);
@@ -407,7 +458,7 @@
   }
 
   async function saveCurrent({ asNew = false, promptName = false, silent = false } = {}) {
-    if (!appletReady) {
+    if (!inAppMode || !appletReady) {
       if (!silent) showToast('GeoGebra 尚未加载完成');
       return false;
     }
@@ -430,7 +481,9 @@
 
     let name = existing?.name || currentWorkName || '';
     if (!existing || promptName) {
-      const fallback = existing?.name || `${appLabel(appName)} ${new Date().toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}`;
+      const fallback =
+        existing?.name ||
+        `${appLabel(appName)} ${new Date().toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}`;
       const input = await askName(promptName && existing ? '另存为新作品' : '保存作品', fallback);
       if (!input) return false;
       name = input;
@@ -477,9 +530,9 @@
       await refreshWorks();
       return;
     }
-    const targetApp = APPS.some((a) => a.id === work.app) ? work.app : appName;
-    if (targetApp !== appName) {
-      if (dirty && currentWorkId) await saveCurrent({ silent: true });
+    const targetApp = APPS.some((a) => a.id === work.app) ? work.app : appName || 'classic';
+    if (!inAppMode || targetApp !== appName) {
+      if (inAppMode && dirty && currentWorkId) await saveCurrent({ silent: true });
       window.location.href = `/?app=${encodeURIComponent(targetApp)}&open=${encodeURIComponent(work.id)}`;
       return;
     }
@@ -561,7 +614,7 @@
     if (!appletReady) return;
     try {
       const base64 = getLiveBase64();
-      const name = currentWorkName || appLabel(appName);
+      const name = currentWorkName || (appName ? appLabel(appName) : 'geogebra');
       downloadBase64(base64, `${safeFileName(name)}.ggb`);
       showToast('已导出 .ggb 文件');
     } catch (err) {
@@ -570,6 +623,7 @@
   }
 
   async function newWork() {
+    if (!inAppMode || !appletReady) return;
     if (dirty && currentWorkId) await saveCurrent({ silent: true });
     loadingWork = true;
     try {
@@ -592,8 +646,8 @@
 
   async function importFile(file) {
     if (!file) return;
-    if (!appletReady) {
-      showToast('GeoGebra 尚未加载完成');
+    if (!inAppMode || !appletReady) {
+      showToast('请先进入一个应用再导入 .ggb');
       return;
     }
     let base64;
@@ -632,24 +686,64 @@
     closeLibrary();
   }
 
-  async function navigateToApp(nextApp) {
-    if (nextApp === appName) return;
-    if (dirty && currentWorkId) await saveCurrent({ silent: true });
-    if (dirty && !currentWorkId) {
-      if (!window.confirm('当前作品尚未保存到作品库，切换应用后可能丢失。继续？')) {
-        els.appSelect.value = appName;
-        return;
-      }
-    }
-    window.location.href = `/?app=${encodeURIComponent(nextApp)}`;
-  }
-
-  // ---------------------------------------------------------------- GeoGebra
+  // ---------------------------------------------------------------- 全屏应用页
   function showLoadingError(message) {
     if (!els.loading) return;
     els.loading.classList.remove('is-hidden');
     if (els.loadingTitle) els.loadingTitle.textContent = 'GeoGebra 加载失败';
     if (els.loadingSub) els.loadingSub.textContent = message || '请检查网络后刷新重试';
+  }
+
+  async function goHome() {
+    if (!inAppMode) return;
+    if (dirty && currentWorkId) {
+      await saveCurrent({ silent: true });
+    } else if (dirty && !currentWorkId) {
+      if (!window.confirm('当前作品尚未保存到作品库，返回应用列表后可能丢失。继续？')) return;
+    }
+    window.location.href = '/';
+  }
+
+  // 视口/软键盘适配：容器跟随 visualViewport 高度，避免安卓/iOS 键盘打开后下方留白。
+  function updateViewportVars() {
+    const vv = window.visualViewport;
+    const w = Math.round((vv && vv.width) || window.innerWidth);
+    const h = Math.round((vv && vv.height) || window.innerHeight);
+    const top = Math.round((vv && vv.offsetTop) || 0);
+    const style = document.documentElement.style;
+    style.setProperty('--app-width', `${w}px`);
+    style.setProperty('--app-height', `${h}px`);
+    style.setProperty('--app-top', `${top}px`);
+    scheduleAppletResize();
+  }
+
+  function scheduleAppletResize() {
+    if (!inAppMode) return;
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => {
+      if (!appletReady || !window.ggbApplet) return;
+      const w = Math.max(160, els.stage.clientWidth);
+      const h = Math.max(160, els.stage.clientHeight);
+      try {
+        if (typeof window.ggbApplet.setSize === 'function') window.ggbApplet.setSize(w, h);
+        else {
+          if (typeof window.ggbApplet.setWidth === 'function') window.ggbApplet.setWidth(w);
+          if (typeof window.ggbApplet.setHeight === 'function') window.ggbApplet.setHeight(h);
+        }
+      } catch {
+        /* ignore */
+      }
+    }, 140);
+  }
+
+  function setupViewport() {
+    window.addEventListener('resize', updateViewportVars);
+    window.addEventListener('orientationchange', () => setTimeout(updateViewportVars, 250));
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', updateViewportVars);
+      window.visualViewport.addEventListener('scroll', updateViewportVars);
+    }
+    updateViewportVars();
   }
 
   async function initGeoGebra() {
@@ -658,9 +752,10 @@
       return;
     }
     await swReadyPromise;
+    updateViewportVars();
 
-    const width = Math.max(320, els.stage.clientWidth || window.innerWidth);
-    const height = Math.max(320, els.stage.clientHeight || window.innerHeight - 48);
+    const width = Math.max(200, els.stage.clientWidth || window.innerWidth);
+    const height = Math.max(160, els.stage.clientHeight || window.innerHeight);
     const params = {
       appName,
       width,
@@ -674,9 +769,8 @@
       language: 'zh_CN',
       useBrowserForJS: false,
     };
-    let applet;
     try {
-      applet = new GGBApplet(params, true);
+      const applet = new GGBApplet(params, true);
       applet.setHTML5Codebase(`/vendor/geogebra/${GGB_VERSION}/HTML5/5.0/web3d/`);
       applet.inject('ggb-element');
     } catch (err) {
@@ -687,7 +781,11 @@
 
     const deadline = Date.now() + 60000;
     while (Date.now() < deadline) {
-      if (window.ggbApplet && typeof window.ggbApplet.evalCommand === 'function' && typeof window.ggbApplet.getBase64 === 'function') {
+      if (
+        window.ggbApplet &&
+        typeof window.ggbApplet.evalCommand === 'function' &&
+        typeof window.ggbApplet.getBase64 === 'function'
+      ) {
         break;
       }
       await new Promise((r) => setTimeout(r, 120));
@@ -697,11 +795,11 @@
       return;
     }
 
-    // 等一帧，确保 GWT 界面完成首屏布局。
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
     appletReady = true;
     window.__gxGgbReady = true;
     els.loading.classList.add('is-hidden');
+    scheduleAppletResize();
 
     // 监听作品变化，用于未保存标记。
     const markDirtySafe = () => markDirty();
@@ -744,27 +842,35 @@
     await refreshWorks();
   }
 
-  // 窗口尺寸变化时同步 GeoGebra 画布大小。
-  let resizeTimer = null;
-  function handleResize() {
-    clearTimeout(resizeTimer);
-    resizeTimer = setTimeout(() => {
-      if (!appletReady || !window.ggbApplet) return;
-      const w = Math.max(320, els.stage.clientWidth);
-      const h = Math.max(320, els.stage.clientHeight);
-      try {
-        if (typeof window.ggbApplet.setSize === 'function') window.ggbApplet.setSize(w, h);
-        else {
-          if (typeof window.ggbApplet.setWidth === 'function') window.ggbApplet.setWidth(w);
-          if (typeof window.ggbApplet.setHeight === 'function') window.ggbApplet.setHeight(h);
-        }
-      } catch {
-        /* ignore */
-      }
-    }, 180);
+  // ---------------------------------------------------------------- 全屏与 PWA 安装
+  function updateFullscreenUi() {
+    if (!els.btnFullscreen) return;
+    const active = !!document.fullscreenElement;
+    els.btnFullscreen.setAttribute('aria-pressed', active ? 'true' : 'false');
+    els.btnFullscreen.title = active ? '退出全屏' : '全屏';
+    els.btnFullscreen.setAttribute('aria-label', active ? '退出全屏' : '全屏');
+    const txt = els.btnFullscreen.querySelector('.app-bar-txt');
+    if (txt) txt.textContent = active ? '退出' : '全屏';
   }
 
-  // ---------------------------------------------------------------- PWA 安装
+  function setupFullscreen() {
+    if (!els.btnFullscreen) return;
+    if (!document.documentElement.requestFullscreen) {
+      els.btnFullscreen.hidden = true;
+      return;
+    }
+    els.btnFullscreen.addEventListener('click', async () => {
+      try {
+        if (document.fullscreenElement) await document.exitFullscreen();
+        else await document.documentElement.requestFullscreen();
+      } catch {
+        showToast('无法切换全屏（可在浏览器菜单中手动全屏）');
+      }
+    });
+    document.addEventListener('fullscreenchange', updateFullscreenUi);
+    updateFullscreenUi();
+  }
+
   function isStandalone() {
     return (
       (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
@@ -795,17 +901,16 @@
   }
 
   async function onInstallClick() {
-    if (installPromptEvent) {
-      const ev = installPromptEvent;
-      installPromptEvent = null;
-      ev.prompt();
-      try {
-        await ev.userChoice;
-      } catch {
-        /* ignore */
-      }
-      els.btnInstall.hidden = true;
+    if (!installPromptEvent) return;
+    const ev = installPromptEvent;
+    installPromptEvent = null;
+    ev.prompt();
+    try {
+      await ev.userChoice;
+    } catch {
+      /* ignore */
     }
+    els.btnInstall.hidden = true;
   }
 
   // ---------------------------------------------------------------- 启动
@@ -820,82 +925,112 @@
       /* fallback */
     }
     const queryApp = getQueryParam('app');
-    const openId = getQueryParam('open');
-    appName = APPS.some((a) => a.id === queryApp) ? queryApp : 'classic';
-    appNameResolved = true;
+    inAppMode = APPS.some((a) => a.id === queryApp);
+    appName = inAppMode ? queryApp : null;
 
-    els.appSelect.textContent = '';
-    for (const app of APPS) {
-      const opt = document.createElement('option');
-      opt.value = app.id;
-      opt.textContent = app.label;
-      els.appSelect.appendChild(opt);
-    }
-    els.appSelect.value = appName;
+    if (els.versionLabel) els.versionLabel.textContent = `GeoGebra ${GGB_VERSION}`;
+    if (els.versionLabelHome) els.versionLabelHome.textContent = `GeoGebra ${GGB_VERSION}`;
 
     await openDb();
+    const openId = getQueryParam('open');
+
+    if (!inAppMode) {
+      // 从旧链接 /?open=id（没有 app）进入时，自动跳转到对应应用
+      if (openId) {
+        const work = await dbGet(openId).catch(() => null);
+        if (work && APPS.some((a) => a.id === work.app)) {
+          window.location.replace(`/?app=${encodeURIComponent(work.app)}&open=${encodeURIComponent(work.id)}`);
+          return false;
+        }
+      }
+      document.title = 'GeoGebra 数学应用';
+      renderLauncher();
+      return true;
+    }
+
+    document.title = `${appLabel(appName)} · GeoGebra`;
     if (openId) {
       const work = await dbGet(openId).catch(() => null);
       if (work) {
         const workApp = APPS.some((a) => a.id === work.app) ? work.app : appName;
         if (workApp !== appName) {
-          appName = workApp;
-          els.appSelect.value = appName;
-          updateUrlWithOpen(work.id);
+          window.location.replace(`/?app=${encodeURIComponent(workApp)}&open=${encodeURIComponent(work.id)}`);
+          return false;
         }
         pendingOpenWork = work;
       }
     }
-
-    document.title = `${appLabel(appName)} · GeoGebra`;
-    if (els.versionLabel) els.versionLabel.textContent = `GeoGebra ${GGB_VERSION}`;
+    return true;
   }
 
   function bindEvents() {
-    els.appSelect.addEventListener('change', () => navigateToApp(els.appSelect.value));
+    els.btnHome.addEventListener('click', goHome);
     els.btnLibrary.addEventListener('click', openLibrary);
+    if (els.btnLibraryHome) els.btnLibraryHome.addEventListener('click', openLibrary);
     els.btnCloseLibrary.addEventListener('click', closeLibrary);
     els.overlay.addEventListener('click', closeLibrary);
-    els.btnSave.addEventListener('click', () => saveCurrent());
-    els.btnSaveAs.addEventListener('click', () => saveCurrent({ asNew: true, promptName: true }));
-    els.btnNew.addEventListener('click', newWork);
-    els.btnExportCurrent.addEventListener('click', exportCurrent);
-    els.fileImport.addEventListener('change', async () => {
-      const file = els.fileImport.files && els.fileImport.files[0];
-      els.fileImport.value = '';
-      if (file) await importFile(file);
-    });
-    els.btnInstall.addEventListener('click', onInstallClick);
+    if (els.btnSave) els.btnSave.addEventListener('click', () => saveCurrent());
+    if (els.btnSaveAs) els.btnSaveAs.addEventListener('click', () => saveCurrent({ asNew: true, promptName: true }));
+    if (els.btnNew) els.btnNew.addEventListener('click', newWork);
+    if (els.btnExportCurrent) els.btnExportCurrent.addEventListener('click', exportCurrent);
+    if (els.fileImport) {
+      els.fileImport.addEventListener('change', async () => {
+        const file = els.fileImport.files && els.fileImport.files[0];
+        els.fileImport.value = '';
+        if (file) await importFile(file);
+      });
+    }
+    if (els.btnInstall) els.btnInstall.addEventListener('click', onInstallClick);
+    if (els.btnFullscreen) setupFullscreen();
+
     window.addEventListener('keydown', (e) => {
-      if ((e.ctrlKey || e.metaKey) && e.key && e.key.toLowerCase() === 's') {
+      if (inAppMode && (e.ctrlKey || e.metaKey) && e.key && e.key.toLowerCase() === 's') {
         e.preventDefault();
         if (appletReady) saveCurrent();
       }
       if (e.key === 'Escape' && els.library.classList.contains('is-open')) closeLibrary();
     });
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'hidden' && appletReady && dirty && currentWorkId && !loadingWork) {
+      if (inAppMode && document.visibilityState === 'hidden' && appletReady && dirty && currentWorkId && !loadingWork) {
         saveCurrent({ silent: true });
       }
     });
     setInterval(() => {
-      if (appletReady && dirty && currentWorkId && !loadingWork) saveCurrent({ silent: true });
+      if (inAppMode && appletReady && dirty && currentWorkId && !loadingWork) saveCurrent({ silent: true });
     }, 20000);
-    window.addEventListener('resize', handleResize);
     window.addEventListener('online', () => showToast('网络已恢复'));
     window.addEventListener('offline', () => showToast('已离线，已缓存的功能仍可使用', 3500));
   }
 
   async function boot() {
     setupInstallPrompt();
-    await loadApps();
+    const proceed = await loadApps();
+    if (proceed === false) return;
+    setupViewport();
     bindEvents();
-    updateCurrentInfo();
-    await initGeoGebra();
+
+    if (inAppMode) {
+      document.body.classList.add('app-mode');
+      els.launcher.hidden = true;
+      els.stage.hidden = false;
+      els.drawerToolbar.hidden = false;
+      els.currentInfo.hidden = false;
+      updateCurrentInfo();
+      updateViewportVars();
+      await initGeoGebra();
+    } else {
+      document.body.classList.add('launcher-mode');
+      els.launcher.hidden = false;
+      els.stage.hidden = true;
+      els.drawerToolbar.hidden = true;
+      els.currentInfo.hidden = true;
+      if (els.worksHint) els.worksHint.textContent = '作品保存在此设备浏览器中（IndexedDB）；点击「打开」会进入对应应用。';
+      await refreshWorks();
+    }
   }
 
   boot().catch((err) => {
     console.error('[gxgeogebra] 启动失败：', err);
-    showLoadingError(err?.message);
+    if (inAppMode) showLoadingError(err?.message);
   });
 })();

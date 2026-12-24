@@ -9,8 +9,10 @@
 
 ## 功能
 
+- **应用选择页 + 全屏应用**：打开站点先进入应用选择页（10 个应用卡片）；点选后进入对应应用，GeoGebra 占满整个视口，不再套固定顶栏。应用页顶部中间只有一个可淡出的悬浮小条：返回应用列表 / 我的作品 / 切换全屏（Fullscreen API）。
 - **全部主流 GeoGebra 应用**：经典版（classic）、图形计算器（graphing）、几何（geometry）、3D 计算器（3d）、CAS 计算器（cas）、表格（spreadsheet）、概率（probability）、科学计算器（scientific）、笔记（notes）、计算器套件（suite）。
-- **PWA**：提供 `manifest.webmanifest` 与自写 Service Worker，可安装到桌面/主屏幕；HTTPS 下支持离线打开。
+- **移动端软键盘适配**：应用页使用 `interactive-widget=resizes-content` + `visualViewport` 跟踪可见区域，软键盘弹出导致视口收缩时，容器与 GeoGebra 画布（`setSize`）跟随缩放，避免下半屏留白。
+- **PWA**：提供 `manifest.webmanifest` 与自写 Service Worker，可安装到桌面/主屏幕；HTTPS 下支持离线打开。PWA 启动进入应用选择页 `/`，各应用地址为 `/?app=<id>`（manifest 的 shortcuts 直达常用应用）。
 - **轻量离线**：只预缓存页面壳，GeoGebra 运行时资源按访问情况做运行时缓存（不会一次预缓存全部 100+ MB 资源）。
 - **本地作品库**：使用 GeoGebra Apps API 的 `getBase64()` / `setBase64()` 把作品保存到浏览器 IndexedDB，支持保存、另存为、新建、打开、重命名、删除、导出/导入 `.ggb`；自动保存已命名作品；完全离线可用（仅当前设备/浏览器）。
 - **自动追更新**：每晚由 systemd timer 触发一次检查；上游有更新则下载、校验、构建、全量冒烟、原子切换；保留最近 3 个版本，失败自动回滚。
@@ -21,7 +23,7 @@
 ```text
 site/                        页面壳源码（随仓库提交）
   index.html                 应用页面
-  app.js / styles.css        应用切换、本地作品库、PWA 安装提示、SW 注册
+  app.js / styles.css        应用选择页、全屏应用页、本地作品库、视口/软键盘适配、全屏按钮、PWA 安装提示、SW 注册
   sw.js                      Service Worker 模板（构建时注入版本与缓存名）
   apps.json                  应用列表（唯一真源，冒烟测试也会读取）
   manifest.webmanifest       PWA 清单
@@ -156,7 +158,8 @@ scripts/install-systemd-user.sh
   - 跨域请求（GeoGebra 官网素材/账号等）不拦截；
   - 缓存名包含 GeoGebra 版本与壳哈希，新 SW 激活时清理旧缓存。
 - **轻量离线**：首次在线访问并加载某个 app 后，该 app 实际加载过的资源会被缓存，之后断网重新打开仍可用；未使用过的 app 或未触发过的懒加载功能，需要先联网加载一次。没有做全量 100+ MB 预缓存。
-- **本地作品库**：保存在浏览器 IndexedDB（库名 `gxgeogebra-library`，表 `works`），不同设备/浏览器之间不自动同步；可导出 `.ggb` 文件自行传递。已命名作品每 20 秒及页面隐藏时自动保存。
+- **本地作品库**：保存在浏览器 IndexedDB（库名 `gxgeogebra-library`，表 `works`），不同设备/浏览器之间不自动同步；可导出 `.ggb` 文件自行传递。已命名作品每 20 秒及页面隐藏时自动保存。应用选择页和每个应用页都可以打开作品库（应用选择页里只读列表/重命名/导出/删除，点击打开会进入对应应用）。
+- **应用页控制**：顶部中间悬浮条默认半透明，可点击「应用」返回选择页、点击「作品」打开作品库、点击「全屏」调用浏览器全屏；手机窄屏下图标按钮只显示图标。已安装 PWA 在移动端本身即独立窗口全屏显示。
 - **官网在线功能**（登录账号、云端素材 `material_id`、分享等）不在离线范围内：应用仍保留 GeoGebra 原生菜单，联网且能访问 `geogebra.org` 时可能可用，但依赖上游接口与服务条款，不作保证。
 
 ## 环境变量
@@ -173,9 +176,9 @@ scripts/install-systemd-user.sh
 
 `scripts/smoke.mjs` 会启动本地静态服务器与无头浏览器，依次检查：
 
-1. 首页、manifest（含 MIME 与图标存在）、`version.json`、`deployggb.js`；
+1. 首页、manifest（含 MIME 与图标存在）、`version.json`、`deployggb.js`，以及应用选择页（卡片数量与链接）；
 2. `site/apps.json` 中全部 app 加载、执行 `evalCommand('smoke_a=1+1')`、`getBase64()` 非空，且启动期间无外网请求、无页面错误；
-3. PWA：在线加载 → SW 接管 → 在线刷新 → 断网刷新后仍能计算 `smoke_b=2+3`；
+3. PWA：在线加载 → SW 接管 → 在线刷新 → 视口收缩（模拟软键盘，390×460）后容器高度跟随且仍可计算 → 断网刷新后仍能计算 `smoke_b=2+3`；
 4. 本地作品库：保存一个含 `lib_a=7` 的作品，重新带 `open=<id>` 打开后仍能读到 `lib_a=7`。
 
 调试提示：GeoGebra 的 GWT 加载器在 `127.0.0.1` / `localhost` 下会把主脚本放进隐藏 iframe 加载（绕过 Service Worker），而线上域名走主页面 `fetch`。因此冒烟在本地 URL 上统一附加 `&GeoGebraDebug=false`，强制走线上相同的加载路径；正式页面不需要这个参数。
