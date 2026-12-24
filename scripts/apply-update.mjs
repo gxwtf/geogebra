@@ -483,6 +483,13 @@ async function main() {
           log(`自动回滚到 ${path.basename(previousDir)}（${previousVersion}）`);
           restorePrevious(previousDir, oldTmp);
           if (previousVersion) writeLatestFile(previousVersion);
+          writeState({
+            ...readState(),
+            ggbVersion: previousVersion,
+            release: path.basename(previousDir),
+            updatedAt: nowIso(),
+            lastRollback: { at: nowIso(), release: path.basename(previousDir), ggbVersion: previousVersion, reason: err.message },
+          });
           appendDeployLog({
             ts: nowIso(),
             project: 'gxgeogebra',
