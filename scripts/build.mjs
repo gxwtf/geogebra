@@ -1,13 +1,13 @@
 #!/usr/bin/env node
-// 构建页面壳：把 site/ 复制到输出目录，注入 GeoGebra 版本号与 SW 缓存名，并生成 version.json。
+// 构建静态站：生成应用选择页、每个应用独立页面、Service Worker 与 version.json。
 // 用法：node scripts/build.mjs [--out dist] [--version 5.4.940.0]
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  PROJECT_ROOT,
   SITE_DIR,
   shellHash,
   readLatestFile,
+  readApps,
   vendorLooksValid,
   vendorDirFor,
   ensureDir,
@@ -22,6 +22,32 @@ function parseArgs(argv) {
     else throw new Error(`未知参数：${argv[i]}`);
   }
   return args;
+}
+
+function escapeHtml(s) {
+  return String(s ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;');
+}
+
+function renderAppCard(app) {
+  const badge = escapeHtml(app.badge || app.label.slice(0, 1));
+  return `<a class="app-card" href="/${encodeURIComponent(app.id)}/" data-app="${escapeHtml(app.id)}" aria-label="打开 ${escapeHtml(app.label)}">
+  <div class="app-card-top">
+    <span class="app-badge" aria-hidden="true">${badge}</span>
+    <h2>${escapeHtml(app.label)}</h2>
+  </div>
+  <p class="app-card-desc">${escapeHtml(app.desc || '')}</p>
+  <span class="app-card-go">打开</span>
+</a>`;
+}
+
+function replaceAllPlaceholders(text, version, cacheName) {
+  return text
+    .replaceAll('__GGB_VERSION__', version)
+    .replaceAll('__CACHE_NAME__', cacheName);
 }
 
 const args = parseArgs(process.argv.slice(2));
@@ -41,52 +67,57 @@ if (!vendorLooksValid(version)) {
   console.error(`构建失败：vendor/geogebra/${version} 不存在或不完整（先下载上游 bundle）`);
   process.exit(1);
 }
-if (!fs.existsSync(path.join(SITE_DIR, 'index.html'))) {
-  console.error(`构建失败：未找到 ${path.join(SITE_DIR, 'index.html')}`);
-  process.exit(1);
+
+const apps = readApps();
+for (const app of apps) {
+  if (!/^[a-z0-9][a-z0-9-]*$/.test(app.id)) {
+    console.error(`构建失败：非法 app id ${app.id}`);
+    process.exit(1);
+  }
 }
+const appPaths = apps.map((a) => `/${a.id}/`);
 
 const sh = shellHash(SITE_DIR, version);
 const cacheName = `gxgeogebra-${version}-${sh}`;
 
 fs.rmSync(outDir, { recursive: true, force: true });
 ensureDir(outDir);
+ensureDir(path.join(outDir, 'icons'));
 
-function copySite(srcDir, dstDir) {
-  ensureDir(dstDir);
-  for (const name of fs.readdirSync(srcDir)) {
-    const src = path.join(srcDir, name);
-    const dst = path.join(dstDir, name);
-    const st = fs.statSync(src);
-    if (st.isDirectory()) {
-      copySite(src, dst);
-      continue;
-    }
-    let data = fs.readFileSync(src);
-    const ext = path.extname(name).toLowerCase();
-    if (['.html', '.js', '.json', '.webmanifest', '.css', '.svg'].includes(ext)) {
-      let text = data.toString('utf8');
-      const replaced = text
-        .replaceAll('__GGB_VERSION__', version)
-        .replaceAll('__CACHE_NAME__', cacheName);
-      if (replaced !== text) {
-        data = Buffer.from(replaced, 'utf8');
-      }
-    }
-    fs.writeFileSync(dst, data);
-    fs.chmodSync(dst, 0o644);
-  }
+// 静态资源
+for (const name of ['styles.css', 'manifest.webmanifest']) {
+  fs.copyFileSync(path.join(SITE_DIR, name), path.join(outDir, name));
+}
+for (const name of fs.readdirSync(path.join(SITE_DIR, 'icons'))) {
+  const src = path.join(SITE_DIR, 'icons', name);
+  if (fs.statSync(src).isFile()) fs.copyFileSync(src, path.join(outDir, 'icons', name));
+}
+if (fs.existsSync(vendorDirFor(version) + '/README.txt')) {
+  fs.copyFileSync(vendorDirFor(version) + '/README.txt', path.join(outDir, 'geogebra-README.txt'));
 }
 
-copySite(SITE_DIR, outDir);
+// 应用选择页
+let launcher = fs.readFileSync(path.join(SITE_DIR, 'launcher-template.html'), 'utf8');
+launcher = replaceAllPlaceholders(launcher, version, cacheName)
+  .replaceAll('__APP_CARDS__', apps.map(renderAppCard).join('\n'))
+  .replaceAll('__APP_IDS_JSON__', JSON.stringify(apps.map((a) => a.id)));
+fs.writeFileSync(path.join(outDir, 'index.html'), launcher);
 
-// 附带上游 README（许可证说明）便于分发时保留
-try {
-  const readme = path.join(vendorDirFor(version), 'README.txt');
-  if (fs.existsSync(readme)) fs.copyFileSync(readme, path.join(outDir, 'geogebra-README.txt'));
-} catch {
-  /* ignore */
+// 每个应用独立页面（只注入 GeoGebra，不含任何自定义 UI）
+const appTemplate = fs.readFileSync(path.join(SITE_DIR, 'app-template.html'), 'utf8');
+for (const app of apps) {
+  const dir = path.join(outDir, app.id);
+  ensureDir(dir);
+  const html = replaceAllPlaceholders(appTemplate, version, cacheName)
+    .replaceAll('__APP_ID__', app.id)
+    .replaceAll('__APP_LABEL__', escapeHtml(app.label));
+  fs.writeFileSync(path.join(dir, 'index.html'), html);
 }
+
+// Service Worker
+let sw = fs.readFileSync(path.join(SITE_DIR, 'sw.js'), 'utf8');
+sw = replaceAllPlaceholders(sw, version, cacheName).replaceAll('__APP_PATHS__', JSON.stringify(appPaths));
+fs.writeFileSync(path.join(outDir, 'sw.js'), sw);
 
 const info = {
   ggbVersion: version,
@@ -94,23 +125,36 @@ const info = {
   cacheName,
   builtAt: new Date().toISOString(),
   site: process.env.GXGEOGRA_SITE_URL || 'https://ggb.gxwtf.cn',
+  apps: apps.map((a) => a.id),
 };
 fs.writeFileSync(path.join(outDir, 'version.json'), JSON.stringify(info, null, 2) + '\n');
 
-const required = ['index.html', 'app.js', 'styles.css', 'sw.js', 'manifest.webmanifest', 'apps.json', 'version.json'];
+// 校验输出与占位符替换
+const required = ['index.html', 'styles.css', 'sw.js', 'manifest.webmanifest', 'version.json'];
 for (const f of required) {
   if (!fs.existsSync(path.join(outDir, f))) {
     console.error(`构建失败：缺少输出文件 ${f}`);
     process.exit(1);
   }
 }
-// 确认占位符已替换，避免把 __GGB_VERSION__ 带上线
+for (const app of apps) {
+  const file = path.join(outDir, app.id, 'index.html');
+  if (!fs.existsSync(file)) {
+    console.error(`构建失败：缺少应用页面 ${app.id}/index.html`);
+    process.exit(1);
+  }
+  const text = fs.readFileSync(file, 'utf8');
+  if (!text.includes(`appName: '${app.id}'`)) {
+    console.error(`构建失败：${app.id} 页面未写入 appName`);
+    process.exit(1);
+  }
+}
 for (const f of ['index.html', 'sw.js']) {
   const text = fs.readFileSync(path.join(outDir, f), 'utf8');
-  if (text.includes('__GGB_VERSION__') || text.includes('__CACHE_NAME__')) {
+  if (text.includes('__GGB_VERSION__') || text.includes('__CACHE_NAME__') || text.includes('__APP_')) {
     console.error(`构建失败：${f} 中仍有未替换的占位符`);
     process.exit(1);
   }
 }
 
-console.log(`构建完成：${outDir}（GeoGebra ${version}，壳 ${sh}，缓存 ${cacheName}）`);
+console.log(`构建完成：${outDir}（GeoGebra ${version}，壳 ${sh}，缓存 ${cacheName}，应用 ${apps.length} 个）`);

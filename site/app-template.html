@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <title>GeoGebra __APP_LABEL__</title>
+  <meta name="theme-color" content="#1565c0">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="GeoGebra">
+  <style>
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #fff; }
+    #ggb-element { width: 100%; height: 100%; }
+  </style>
+  <script src="/vendor/geogebra/__GGB_VERSION__/deployggb.js"></script>
+</head>
+<body>
+  <div id="ggb-element"></div>
+  <script>
+    (function () {
+      var VERSION = '__GGB_VERSION__';
+
+      function start() {
+        var applet = new GGBApplet({
+          appName: '__APP_ID__',
+          width: window.innerWidth,
+          height: window.innerHeight,
+          showToolBar: true,
+          showMenuBar: true,
+          showAlgebraInput: true,
+          enableRightClick: true,
+          enableShiftDragZoom: true,
+          showResetIcon: true,
+          language: 'zh_CN'
+        }, true);
+        applet.setHTML5Codebase('/vendor/geogebra/' + VERSION + '/HTML5/5.0/web3d/');
+        applet.inject('ggb-element');
+      }
+
+      function begin() {
+        if (document.readyState === 'complete') start();
+        else window.addEventListener('load', start, { once: true });
+      }
+
+      // 只注册 Service Worker（用于 PWA 离线缓存）；首访时等它接管后再注入，
+      // 这样首访加载的 GeoGebra 资源会进入缓存。不注入任何 UI，也不处理尺寸/键盘。
+      if (!('serviceWorker' in navigator)) {
+        begin();
+        return;
+      }
+      var sw = navigator.serviceWorker;
+      sw.register('/sw.js', { scope: '/', updateViaCache: 'none' }).catch(function () {});
+      if (sw.controller) {
+        begin();
+        return;
+      }
+      var done = false;
+      function go() {
+        if (done) return;
+        done = true;
+        begin();
+      }
+      sw.ready.then(function () {
+        if (sw.controller) {
+          go();
+          return;
+        }
+        sw.addEventListener('controllerchange', go, { once: true });
+        setTimeout(go, 1500);
+      }).catch(go);
+      setTimeout(go, 3000);
+    })();
+  </script>
+</body>
+</html>

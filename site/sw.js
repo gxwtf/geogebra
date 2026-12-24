@@ -1,20 +1,19 @@
-/* 广学 GeoGebra Service Worker（构建时替换 __CACHE_NAME__ / __GGB_VERSION__）
+/* 广学 GeoGebra Service Worker（构建时替换 __CACHE_NAME__ / __GGB_VERSION__ / __APP_PATHS__）
  * 轻量离线策略：
- *  - 壳文件（HTML/JS/CSS/manifest/图标/deployggb.js）：install 时预缓存，之后网络优先、失败回退缓存
- *  - GeoGebra 版本化资源 /vendor/geogebra/...：缓存优先、未命中再网络并写入缓存（运行时按需缓存）
- *  - 导航请求：网络优先，失败回退缓存的 index.html
+ *  - 预缓存：应用选择页、各应用页面、manifest、图标、deployggb.js
+ *  - 导航请求：网络优先，离线回退同路径缓存（应用页 / 选择页）
+ *  - GeoGebra 版本化资源 /vendor/geogebra/...：缓存优先、运行时写入缓存（同 URL 并发去重）
+ *  - Shell 静态文件：网络优先、离线回退缓存
  *  - 跨域请求（官网素材/账号等）：不拦截
  */
 const CACHE_NAME = '__CACHE_NAME__';
 const CACHE_PREFIX = 'gxgeogebra-';
 const GGB_VERSION = '__GGB_VERSION__';
-const vendorInflight = new Map();
+const APP_PATHS = __APP_PATHS__;
 const SHELL_URLS = [
   '/',
   '/index.html',
   '/styles.css',
-  '/app.js',
-  '/apps.json',
   '/manifest.webmanifest',
   '/icons/icon.svg',
   '/icons/icon-192.png',
@@ -22,7 +21,9 @@ const SHELL_URLS = [
   '/icons/icon-maskable-512.png',
   '/icons/apple-touch-icon.png',
   `/vendor/geogebra/${GGB_VERSION}/deployggb.js`,
+  ...APP_PATHS,
 ];
+const vendorInflight = new Map();
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -68,7 +69,7 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return; // 官网素材/账号等跨域请求直接放行
   if (url.pathname === '/sw.js' || url.pathname === '/version.json') return;
 
-  // 导航请求：网络优先，离线回退到缓存的页面壳
+  // 导航请求：网络优先，离线回退到同路径缓存（各应用页面独立）
   if (req.mode === 'navigate') {
     event.respondWith(
       (async () => {
@@ -76,11 +77,17 @@ self.addEventListener('fetch', (event) => {
         try {
           const res = await fetch(req);
           if (res && res.ok) {
-            event.waitUntil(cache.put('/index.html', res.clone()).catch(() => {}));
+            const key = url.pathname.endsWith('/') || url.pathname === '/' ? url.pathname : url.pathname;
+            event.waitUntil(cache.put(key, res.clone()).catch(() => {}));
           }
           return res;
         } catch {
-          const hit = (await cache.match('/index.html')) || (await cache.match('/'));
+          let hit = await cache.match(req, { ignoreSearch: true });
+          if (!hit) {
+            const p = url.pathname;
+            hit = await cache.match(p.endsWith('/') ? p : p + '/') || await cache.match(p);
+          }
+          if (!hit) hit = await cache.match('/index.html');
           return hit || offlineResponse();
         }
       })(),

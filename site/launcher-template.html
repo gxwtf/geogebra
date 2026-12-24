@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>GeoGebra 数学应用</title>
+  <meta name="description" content="广学 GeoGebra 数学应用：经典版、图形计算器、几何、3D、CAS、表格、概率、科学计算器、笔记、计算器套件，可安装为应用并离线使用。">
+  <meta name="theme-color" content="#1565c0">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="GeoGebra">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body class="launcher-mode">
+  <div class="launcher">
+    <header class="launcher-header">
+      <a class="brand" href="/" aria-label="GeoGebra 首页">
+        <img src="/icons/icon.svg" alt="" width="30" height="30">
+        <span class="brand-name">GeoGebra <span class="brand-sub">数学应用</span></span>
+      </a>
+    </header>
+
+    <main class="launcher-main">
+      <section class="hero">
+        <h1>选择应用</h1>
+        <p>点选进入对应 GeoGebra 应用 · 可安装到桌面并离线打开</p>
+      </section>
+
+      <section id="app-grid" class="app-grid" aria-label="GeoGebra 应用列表">__APP_CARDS__</section>
+
+      <footer class="launcher-footer">
+        <p>
+          Made with <a href="https://www.geogebra.org" target="_blank" rel="noopener noreferrer">GeoGebra®</a>
+          · <a href="https://www.geogebra.org/license" target="_blank" rel="noopener noreferrer">License</a>
+          · 非商业使用 · GeoGebra __GGB_VERSION__
+        </p>
+      </footer>
+    </main>
+  </div>
+
+  <noscript>
+    <div class="noscript">需要启用 JavaScript 才能使用 GeoGebra。Made with GeoGebra® — https://www.geogebra.org</div>
+  </noscript>
+
+  <script>
+    (function () {
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.register('/sw.js', { scope: '/', updateViaCache: 'none' }).catch(function () {});
+      }
+      // 兼容旧链接 /?app=<id>，直接跳到对应应用页面
+      try {
+        var app = new URLSearchParams(location.search).get('app');
+        var apps = __APP_IDS_JSON__;
+        if (app && apps.indexOf(app) !== -1) location.replace('/' + app + '/');
+      } catch (e) {}
+    })();
+  </script>
+</body>
+</html>

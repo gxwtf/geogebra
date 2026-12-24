@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// 发布前冒烟：静态文件检查 + 全部 app 加载 + PWA 离线 + 本地作品库保存/恢复。
+// 发布前冒烟：静态文件检查 + 全部 app 页面加载 + PWA 离线。
 // 用法：node scripts/smoke.mjs --dist <distDir> [--vendor-root <projectRoot>] [--version <ver>] [--quick]
 import http from 'node:http';
 import fs from 'node:fs';
@@ -67,7 +67,14 @@ function resolveStatic(root, pathname) {
   const norm = path.normalize(decoded).replace(/^([/\\])+/, '');
   const full = path.join(root, norm);
   if (!full.startsWith(root + path.sep) && full !== root) return null;
-  if (fs.existsSync(full) && fs.statSync(full).isFile()) return full;
+  if (fs.existsSync(full)) {
+    const st = fs.statSync(full);
+    if (st.isFile()) return full;
+    if (st.isDirectory()) {
+      const idx = path.join(full, 'index.html');
+      if (fs.existsSync(idx) && fs.statSync(idx).isFile()) return idx;
+    }
+  }
   return null;
 }
 
@@ -97,7 +104,9 @@ function startServer() {
     }
     const ext = path.extname(file).toLowerCase();
     const headers = { 'Content-Type': MIME[ext] || 'application/octet-stream' };
-    if (p === '/sw.js' || p === '/' || p === '/index.html' || p === '/version.json') headers['Cache-Control'] = 'no-cache';
+    if (p === '/sw.js' || p === '/' || p === '/index.html' || p === '/version.json' || p.endsWith('/')) {
+      headers['Cache-Control'] = 'no-cache';
+    }
     res.writeHead(200, headers);
     fs.createReadStream(file).pipe(res);
   });
@@ -158,6 +167,7 @@ async function main() {
   try {
     const home = await httpGet(base, '/');
     if (home.status !== 200 || !home.text.includes('GeoGebra')) fail(`首页异常：HTTP ${home.status}`);
+    if (!home.text.includes('class="app-card"')) fail('应用选择页缺少应用卡片');
     if (home.text.includes('__GGB_VERSION__')) fail('首页仍有未替换的版本占位符');
     const mani = await httpGet(base, '/manifest.webmanifest');
     if (mani.status !== 200) fail(`manifest HTTP ${mani.status}`);
@@ -169,10 +179,16 @@ async function main() {
     if (ver.status !== 200 || JSON.parse(ver.text).ggbVersion !== advertisedVersion) fail('version.json 检查失败');
     const deploy = await httpGet(base, `/vendor/geogebra/${advertisedVersion}/deployggb.js`);
     if (deploy.status !== 200 || !deploy.text.includes('GGBApplet')) fail('deployggb.js 检查失败');
-    log(`静态基线通过（GeoGebra ${advertisedVersion}）`);
+    for (const app of apps) {
+      const pageRes = await httpGet(base, `/${app.id}/`);
+      if (pageRes.status !== 200) fail(`应用页 /${app.id}/ HTTP ${pageRes.status}`);
+      if (!pageRes.text.includes(`appName: '${app.id}'`)) fail(`应用页 /${app.id}/ 未写入 appName`);
+      if (pageRes.text.includes('app-bar') || pageRes.text.includes('library')) {
+        fail(`应用页 /${app.id}/ 含有不应注入的自定义 UI`);
+      }
+    }
+    log(`静态基线通过（GeoGebra ${advertisedVersion}，${apps.length} 个应用独立页面）`);
 
-    // 注意：在 127.0.0.1 下 GWT 走 <iframe> 里加载主脚本（不经过 SW）；线上域名走主页面 fetch。
-    // 冒烟统一附加 GeoGebraDebug=false，强制走线上同样的 fetch 加载路径。
     const READY_TIMEOUT = Number(process.env.SMOKE_READY_TIMEOUT || 60000);
     const { chromium } = loadPlaywright();
     const executablePath = fs.existsSync('/usr/bin/microsoft-edge') ? '/usr/bin/microsoft-edge' : undefined;
@@ -184,7 +200,7 @@ async function main() {
     });
     log('浏览器已启动');
 
-    // 1.5) 应用选择页检查（PWA 启动页）
+    // 1.5) 应用选择页检查
     {
       const launchCtx = await browser.newContext({ viewport: { width: 1200, height: 800 } });
       const lp = await launchCtx.newPage();
@@ -196,7 +212,7 @@ async function main() {
         const cards = await lp.$$eval('.app-card', (nodes) => nodes.map((n) => ({ href: n.getAttribute('href'), app: n.dataset.app })));
         if (cards.length !== apps.length) fail(`应用选择页卡片数量 ${cards.length}，期望 ${apps.length}`);
         for (const app of apps) {
-          if (!cards.some((c) => c.app === app.id && c.href === `/?app=${app.id}`)) fail(`应用选择页缺少 ${app.id}`);
+          if (!cards.some((c) => c.app === app.id && c.href === `/${app.id}/`)) fail(`应用选择页缺少 ${app.id} 或链接不对`);
         }
         if (errs.length) fail(`应用选择页错误：${errs.slice(0, 2).join(' | ')}`);
         log(`应用选择页检查通过（${cards.length} 个应用入口）`);
@@ -205,7 +221,7 @@ async function main() {
       }
     }
 
-    // 2) 全 app 加载检查
+    // 2) 全 app 页面加载检查
     const appsToTest = args.quick ? apps.filter((a) => ['classic', 'graphing', 'geometry', '3d', 'cas'].includes(a.id)) : apps;
     const ctx = await browser.newContext({ viewport: { width: 1200, height: 800 } });
     const appErrors = [];
@@ -225,17 +241,26 @@ async function main() {
         if (!u.startsWith(base) && !u.startsWith('data:') && !u.startsWith('blob:')) external.push(u);
       });
       try {
-        await page.goto(`${base}/?app=${encodeURIComponent(app.id)}&GeoGebraDebug=false`, { waitUntil: 'domcontentloaded', timeout: Math.max(15000, READY_TIMEOUT) });
-        await page.waitForFunction(() => window.__gxGgbReady === true, null, { timeout: READY_TIMEOUT });
+        // 线上域名下 GWT 走主页面 fetch 加载主脚本；127.0.0.1 默认走隐藏 iframe（绕过 SW），
+        // 冒烟统一附加 GeoGebraDebug=false，强制走线上相同的 fetch 路径。
+        await page.goto(`${base}/${app.id}/?GeoGebraDebug=false`, {
+          waitUntil: 'domcontentloaded',
+          timeout: Math.max(15000, READY_TIMEOUT),
+        });
+        await page.waitForFunction(
+          () =>
+            window.ggbApplet &&
+            typeof window.ggbApplet.evalCommand === 'function' &&
+            typeof window.ggbApplet.getBase64 === 'function',
+          null,
+          { timeout: READY_TIMEOUT },
+        );
         await page.waitForTimeout(500);
         const result = await page.evaluate(() => {
           window.ggbApplet.evalCommand('smoke_a=1+1');
           return {
             value: window.ggbApplet.getValue('smoke_a'),
             b64len: (window.ggbApplet.getBase64() || '').length,
-            hasSetBase64: typeof window.ggbApplet.setBase64 === 'function',
-            hasNew: typeof window.ggbApplet.newConstruction === 'function' || typeof window.ggbApplet.reset === 'function',
-            hasSetSize: typeof window.ggbApplet.setSize === 'function' || typeof window.ggbApplet.setWidth === 'function',
             title: document.title,
           };
         });
@@ -243,17 +268,10 @@ async function main() {
         if (!result.b64len) throw new Error('getBase64 返回为空');
         if (external.length) throw new Error(`出现外网请求：${external.slice(0, 5).join(', ')}`);
         if (pageErrors.length) throw new Error(`页面错误：${pageErrors.slice(0, 3).join(' | ')}`);
-        // 某些 app 可能有一条非关键 console error；记录但不直接判死，输出到日志
-        if (consoleErrors.length) {
-          log(`  [warn] ${app.id} console error: ${consoleErrors.slice(0, 2).join(' | ')}`);
-        }
+        if (consoleErrors.length) log(`  [warn] ${app.id} console error: ${consoleErrors.slice(0, 2).join(' | ')}`);
         log(`  ✓ app ${app.id}（${app.label}）加载正常 b64=${result.b64len}`);
       } catch (err) {
-        let loadingText = '';
-        try {
-          loadingText = await page.evaluate(() => document.querySelector('#loading')?.innerText || '');
-        } catch {}
-        const msg = `${app.id}: ${err.message.split('\n')[0]} ${loadingText ? `[${loadingText.replace(/\s+/g, ' ').trim()}]` : ''}${failed.length ? ` failed=${failed.slice(0, 2).join(',')}` : ''}`;
+        const msg = `${app.id}: ${err.message.split('\n')[0]}${failed.length ? ` failed=${failed.slice(0, 2).join(',')}` : ''}`;
         log(`  ✗ ${msg}`);
         appErrors.push(msg);
       } finally {
@@ -271,16 +289,21 @@ async function main() {
       const offErrors = [];
       const offConsole = [];
       const offFailed = [];
-      let cacheEntries = null;
       page.on('pageerror', (e) => offErrors.push(e.message));
       page.on('console', (m) => {
         if (m.type() === 'error') offConsole.push(m.text());
       });
       page.on('requestfailed', (r) => offFailed.push(`${r.url()} (${r.failure()?.errorText})`));
+      const ready = () =>
+        page.waitForFunction(
+          () => window.ggbApplet && typeof window.ggbApplet.evalCommand === 'function',
+          null,
+          { timeout: READY_TIMEOUT },
+        );
       try {
         log('  离线检查：首次在线加载');
-        await page.goto(`${base}/?app=graphing&GeoGebraDebug=false`, { waitUntil: 'domcontentloaded', timeout: READY_TIMEOUT });
-        await page.waitForFunction(() => window.__gxGgbReady === true, null, { timeout: READY_TIMEOUT });
+        await page.goto(`${base}/graphing/?GeoGebraDebug=false`, { waitUntil: 'domcontentloaded', timeout: READY_TIMEOUT });
+        await ready();
         await page.evaluate(async () => {
           await navigator.serviceWorker.ready;
         });
@@ -288,41 +311,19 @@ async function main() {
         await page.waitForTimeout(1200);
         log('  离线检查：刷新进入受控');
         await page.reload({ waitUntil: 'domcontentloaded', timeout: READY_TIMEOUT });
-        await page.waitForFunction(() => window.__gxGgbReady === true, null, { timeout: READY_TIMEOUT });
+        await ready();
         await page.waitForTimeout(800);
-        cacheEntries = await page.evaluate(async () => {
+        const cacheEntries = await page.evaluate(async () => {
           const keys = await caches.keys();
           let n = 0;
-          const paths = [];
-          for (const k of keys) {
-            const reqs = await (await caches.open(k)).keys();
-            n += reqs.length;
-            for (const r of reqs) paths.push(new URL(r.url).pathname);
-          }
-          return { keys, n, paths: paths.sort() };
+          for (const k of keys) n += (await (await caches.open(k)).keys()).length;
+          return { keys, n };
         });
-        log(`  离线检查：缓存 ${cacheEntries.n} 项，切换断网并刷新`);
-        // 模拟软键盘弹出导致的视口收缩：全屏容器高度应跟随，且 GeoGebra 仍可计算
-        await page.setViewportSize({ width: 390, height: 460 });
-        await page.waitForTimeout(500);
-        const shrunk = await page.evaluate(() => {
-          const stage = document.querySelector('#stage');
-          window.ggbApplet.evalCommand('smoke_kb=4+5');
-          return {
-            innerH: Math.round(window.innerHeight),
-            vvH: Math.round(window.visualViewport ? window.visualViewport.height : window.innerHeight),
-            stageH: Math.round(stage.getBoundingClientRect().height),
-            value: window.ggbApplet.getValue('smoke_kb'),
-          };
-        });
-        if (shrunk.value !== 9) fail(`视口收缩后计算异常：${JSON.stringify(shrunk)}`);
-        if (Math.abs(shrunk.stageH - shrunk.vvH) > 2) fail(`视口收缩后全屏容器高度未跟随：${JSON.stringify(shrunk)}`);
-        await page.setViewportSize({ width: 1100, height: 800 });
-        await page.waitForTimeout(400);
         if (!cacheEntries.n) fail('SW 缓存为空');
+        log(`  离线检查：缓存 ${cacheEntries.n} 项，切换断网并刷新`);
         await offlineCtx.setOffline(true);
         await page.reload({ waitUntil: 'domcontentloaded', timeout: READY_TIMEOUT });
-        await page.waitForFunction(() => window.__gxGgbReady === true, null, { timeout: READY_TIMEOUT });
+        await ready();
         const offlineOk = await page.evaluate(() => {
           window.ggbApplet.evalCommand('smoke_b=2+3');
           return { value: window.ggbApplet.getValue('smoke_b'), controlled: !!navigator.serviceWorker.controller };
@@ -338,83 +339,20 @@ async function main() {
         try {
           stateInfo = await Promise.race([
             page.evaluate(() => ({
-              ready: !!window.__gxGgbReady,
               hasApplet: !!window.ggbApplet,
-              loading: document.querySelector('#loading')?.innerText || '',
               controller: !!navigator.serviceWorker?.controller,
               online: navigator.onLine,
             })),
             new Promise((resolve) => setTimeout(() => resolve({ timeout: true }), 3000)),
           ]);
         } catch {}
-        console.error('[smoke] 离线检查失败现场：', JSON.stringify({ stateInfo, offErrors, offConsole: offConsole.slice(0, 5), offFailed: offFailed.slice(-10), cacheCount: cacheEntries?.n }));
+        console.error(
+          '[smoke] 离线检查失败现场：',
+          JSON.stringify({ stateInfo, offErrors, offConsole: offConsole.slice(0, 5), offFailed: offFailed.slice(-10) }),
+        );
         throw err;
       } finally {
         await offlineCtx.close().catch(() => {});
-      }
-    }
-
-    // 4) 本地作品库检查
-    {
-      const libCtx = await browser.newContext({ viewport: { width: 1100, height: 800 } });
-      const page = await libCtx.newPage();
-      const libErrors = [];
-      page.on('pageerror', (e) => libErrors.push(e.message));
-      try {
-        await page.goto(`${base}/?app=classic&GeoGebraDebug=false`, { waitUntil: 'domcontentloaded', timeout: READY_TIMEOUT });
-        await page.waitForFunction(() => window.__gxGgbReady === true, null, { timeout: READY_TIMEOUT });
-        const apis = await page.evaluate(() => {
-          window.ggbApplet.evalCommand('lib_a=7');
-          return {
-            newConstruction: typeof window.ggbApplet.newConstruction,
-            reset: typeof window.ggbApplet.reset,
-            setBase64: typeof window.ggbApplet.setBase64,
-            getBase64: typeof window.ggbApplet.getBase64,
-            setSize: typeof window.ggbApplet.setSize,
-            setWidth: typeof window.ggbApplet.setWidth,
-            setHeight: typeof window.ggbApplet.setHeight,
-          };
-        });
-        log(`  作品库 API 类型：${JSON.stringify(apis)}`);
-        await page.click('#btn-library');
-        await page.waitForSelector('#library.is-open');
-        await page.click('#btn-save');
-        await page.waitForSelector('#name-dialog[open]');
-        await page.fill('#work-name-input', '冒烟测试作品');
-        await page.click('#name-form button[value="ok"]');
-        await page.waitForFunction(() => document.querySelector('#toast')?.textContent?.includes('已保存'), null, { timeout: 10000 });
-        await page.waitForTimeout(300);
-        const saved = await page.evaluate(async () => {
-          const dbs = await new Promise((resolve, reject) => {
-            const r = indexedDB.open('gxgeogebra-library');
-            r.onsuccess = () => resolve(r.result);
-            r.onerror = () => reject(r.error);
-          });
-          const works = await new Promise((resolve, reject) => {
-            const r = dbs.transaction('works', 'readonly').objectStore('works').getAll();
-            r.onsuccess = () => resolve(r.result);
-            r.onerror = () => reject(r.error);
-          });
-          return works.map((w) => ({ id: w.id, name: w.name, app: w.app, b64len: (w.base64 || '').length }));
-        });
-        if (saved.length !== 1 || saved[0].name !== '冒烟测试作品' || !saved[0].b64len) {
-          fail(`作品库保存异常：${JSON.stringify(saved)}`);
-        }
-        const workId = saved[0].id;
-        await page.goto(`${base}/?app=classic&open=${encodeURIComponent(workId)}&GeoGebraDebug=false`, { waitUntil: 'domcontentloaded', timeout: READY_TIMEOUT });
-        await page.waitForFunction(() => window.__gxGgbReady === true, null, { timeout: READY_TIMEOUT });
-        await page.waitForTimeout(700);
-        const restored = await page.evaluate(() => ({
-          value: window.ggbApplet.getValue('lib_a'),
-          info: document.querySelector('#current-info')?.textContent || '',
-        }));
-        if (restored.value !== 7 || !restored.info.includes('冒烟测试作品')) {
-          fail(`作品恢复异常：${JSON.stringify(restored)}`);
-        }
-        if (libErrors.length) fail(`作品库页面错误：${libErrors.slice(0, 3).join(' | ')}`);
-        log('本地作品库保存/恢复检查通过');
-      } finally {
-        await libCtx.close().catch(() => {});
       }
     }
   } finally {

@@ -2,7 +2,7 @@
   "id": "/",
   "name": "GeoGebra 数学应用",
   "short_name": "GeoGebra",
-  "description": "广学 GeoGebra 数学应用：经典版、图形计算器、几何、3D、CAS、表格、概率、科学计算器、笔记",
+  "description": "广学 GeoGebra 数学应用：经典版、图形计算器、几何、3D、CAS、表格、概率、科学计算器、笔记、计算器套件",
   "lang": "zh-CN",
   "dir": "ltr",
   "start_url": "/",
@@ -36,25 +36,25 @@
     {
       "name": "经典版",
       "short_name": "经典版",
-      "url": "/?app=classic",
+      "url": "/classic/",
       "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
     },
     {
       "name": "图形计算器",
       "short_name": "图形",
-      "url": "/?app=graphing",
+      "url": "/graphing/",
       "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
     },
     {
       "name": "几何",
       "short_name": "几何",
-      "url": "/?app=geometry",
+      "url": "/geometry/",
       "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
     },
     {
       "name": "3D 计算器",
       "short_name": "3D",
-      "url": "/?app=3d",
+      "url": "/3d/",
       "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
     }
   ]
