@@ -9,7 +9,7 @@
 
 ## 设计原则
 
-- **还原官方式体验**：每个应用页面只包含 GeoGebra applet 本身。不注入顶栏/工具栏/悬浮按钮/作品库，不做自定义尺寸调整或键盘视口处理，由 GeoGebra 自己管理界面与缩放。
+- **还原官网体验**：每个应用页面采用与 GeoGebra 官网相同的启动方式——直接加载 `web3d.nocache.js` GWT 模块，通过 `#ggw.geogebraweb` 的 `data-param-app="true"` / `data-param-appname` 以全屏应用模式启动。不注入顶栏/工具栏/悬浮按钮/作品库，不做自定义尺寸调整或键盘视口处理，由 GeoGebra 自己负责铺满视口、最大化/缩放跟随（无边框）。
 - **每个应用独立页面**：`/classic/`、`/graphing/`、`/geometry/`、`/3d/`、`/cas/`、`/spreadsheet/`、`/probability/`、`/scientific/`、`/notes/`、`/suite/`。
 - **应用选择页**：`/` 只放 10 个应用入口卡片与许可证署名。
 - **PWA**：每个页面只注册 `manifest` 与 Service Worker；Service Worker 负责预缓存页面壳与运行时缓存 GeoGebra 资源，支持离线打开。
@@ -45,14 +45,15 @@ releases/                    发布快照目录（默认在 ~/releases/gxgeogebr
 
 ## 应用页面
 
-构建时为 `site/apps.json` 里每个应用生成 `dist/<id>/index.html`。页面内除必要的 `<meta>` / `manifest` / 图标外，只有：
+构建时为 `site/apps.json` 里每个应用生成 `dist/<id>/index.html`。页面结构与 GeoGebra 官网应用页一致，除必要的 `<meta>` / `manifest` / 图标外，只有：
 
-1. 一个 `<div id="ggb-element"></div>`；
-2. 本地 `/vendor/geogebra/<ver>/deployggb.js`；
-3. 一段初始化脚本：`new GGBApplet({ appName, width: window.innerWidth, height: window.innerHeight, ... }, true)` → `setHTML5Codebase('/vendor/geogebra/<ver>/HTML5/5.0/web3d/')` → `inject('ggb-element')`；
-4. 注册 Service Worker（`/sw.js`）并在首次访问时等其接管后再注入（仅用于缓存，无可见 UI）。
+1. 官网同款全窗口 CSS：`html,body` 铺满视口，`body` 为 `position: fixed; width: 100%; height: 100%; overflow: hidden`；`<body class="<id> web3d application">`；
+2. `<div id="ggw" class="geogebraweb" data-param-app="true" data-param-appname="<id>" data-param-usebrowserforjs="false" data-param-showappspicker="false" data-param-language="zh_CN" ...></div>`；
+3. 本地 `/vendor/geogebra/<ver>/HTML5/5.0/web3d/js/properties_keys_zh-CN.js`；
+4. 直接加载 `/vendor/geogebra/<ver>/HTML5/5.0/web3d/web3d.nocache.js`（GWT 模块启动，不经过 `deployggb.js` / `GGBApplet` 外壳）；
+5. 注册 Service Worker（`/sw.js`）：首次访问等其接管后再动态加载 `web3d.nocache.js`（仅用于离线缓存，无可见 UI）。
 
-**没有**自定义工具栏、没有本地作品库、没有 `resize` / `setSize` / `visualViewport` 处理，不修改 GeoGebra 内部样式。
+**没有**自定义工具栏、没有本地作品库、没有 `resize` / `setSize` / `visualViewport` 处理，不修改 GeoGebra 内部样式；全窗口铺满、窗口最大化/缩放跟随、无边框均由 GeoGebra 自身的全屏应用模式完成。
 
 应用列表（`site/apps.json`）：
 
@@ -176,7 +177,7 @@ scripts/install-systemd-user.sh
 
 - **安装**：Chrome/Edge（桌面、Android）通过浏览器地址栏安装按钮安装；iOS Safari 通过「分享 → 添加到主屏幕」安装；微信内置浏览器不支持安装，请用系统浏览器打开。
 - **Service Worker 策略**：
-  - 预缓存：应用选择页、10 个应用页面、manifest、图标、`deployggb.js`；
+  - 预缓存：应用选择页、10 个应用页面、manifest、图标、`properties_keys_zh-CN.js`、`web3d.nocache.js`；
   - 导航请求：网络优先；离线时回退到同路径缓存（例如离线打开 `/classic/` 命中缓存的应用页），再退回选择页；
   - `/vendor/geogebra/` 下资源：缓存优先、运行时写入缓存（同 URL 并发去重）；
   - 跨域请求（GeoGebra 官网素材/账号等）：不拦截；
@@ -198,10 +199,11 @@ scripts/install-systemd-user.sh
 
 `scripts/smoke.mjs` 会启动本地静态服务器与无头浏览器，依次检查：
 
-1. 静态基线：首页、manifest（含 MIME 与图标存在）、`version.json`、`deployggb.js`、每个 `/<app>/` 页面存在且写入了正确 `appName`、应用页面不含自定义 UI；
+1. 静态基线：首页、manifest（含 MIME 与图标存在）、`version.json`、每个 `/<app>/` 页面存在且包含 `data-param-app="true"` / 正确 `appname`，且不含自定义 UI 或 `setSize` / `visualViewport` / `resize` 处理；
 2. 应用选择页：卡片数量与链接（`/<app>/`）；
 3. `site/apps.json` 中全部 app 页面加载、执行 `evalCommand('smoke_a=1+1')`、`getBase64()` 非空，且启动期间无外网请求、无页面错误；
-4. PWA：在线加载 → SW 接管 → 在线刷新 → 断网刷新后仍能计算 `smoke_b=2+3`。
+4. 视口铺满与缩放：1200×800 下无边框铺满，放大到 1500×950、缩小到 390×460 后 GeoGebra 画面跟随视口且仍可计算；
+5. PWA：在线加载 → SW 接管 → 在线刷新 → 断网刷新后仍能计算 `smoke_b=2+3`。
 
 调试提示：GeoGebra 的 GWT 加载器在 `127.0.0.1` / `localhost` 下会把主脚本放进隐藏 iframe 加载（绕过 Service Worker），而线上域名走主页面 `fetch`。因此冒烟在本地 URL 上统一附加 `&GeoGebraDebug=false`，强制走线上相同的加载路径；正式页面不需要这个参数。
 

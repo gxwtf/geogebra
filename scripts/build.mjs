@@ -144,8 +144,8 @@ for (const app of apps) {
     process.exit(1);
   }
   const text = fs.readFileSync(file, 'utf8');
-  if (!text.includes(`appName: '${app.id}'`)) {
-    console.error(`构建失败：${app.id} 页面未写入 appName`);
+  if (!text.includes(`data-param-appname="${app.id}"`)) {
+    console.error(`构建失败：${app.id} 页面未写入 appname`);
     process.exit(1);
   }
 }

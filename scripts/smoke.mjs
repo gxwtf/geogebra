@@ -182,7 +182,12 @@ async function main() {
     for (const app of apps) {
       const pageRes = await httpGet(base, `/${app.id}/`);
       if (pageRes.status !== 200) fail(`应用页 /${app.id}/ HTTP ${pageRes.status}`);
-      if (!pageRes.text.includes(`appName: '${app.id}'`)) fail(`应用页 /${app.id}/ 未写入 appName`);
+      if (!pageRes.text.includes(`data-param-appname="${app.id}"`) || !pageRes.text.includes('data-param-app="true"')) {
+        fail(`应用页 /${app.id}/ 未按官网方式写入 appname/app 参数`);
+      }
+      if (pageRes.text.includes('setSize') || pageRes.text.includes('visualViewport') || pageRes.text.includes('resize')) {
+        fail(`应用页 /${app.id}/ 不应包含自定义尺寸/键盘处理`);
+      }
       if (pageRes.text.includes('app-bar') || pageRes.text.includes('library')) {
         fail(`应用页 /${app.id}/ 含有不应注入的自定义 UI`);
       }
@@ -281,6 +286,56 @@ async function main() {
     await ctx.close();
     if (appErrors.length) fail(`部分 app 冒烟失败：\n  ${appErrors.join('\n  ')}`);
     log(`全部 app 加载检查通过（${appsToTest.length} 个）`);
+
+    // 2.5) 全窗口铺满 + 窗口最大化/缩放跟随（GeoGebra 原生行为，无自定义 resize）
+    {
+      const vpCtx = await browser.newContext({ viewport: { width: 1200, height: 800 } });
+      const vpPage = await vpCtx.newPage();
+      try {
+        await vpPage.goto(`${base}/suite/?GeoGebraDebug=false`, { waitUntil: 'domcontentloaded', timeout: READY_TIMEOUT });
+        await vpPage.waitForFunction(
+          () => window.ggbApplet && typeof window.ggbApplet.evalCommand === 'function',
+          null,
+          { timeout: READY_TIMEOUT },
+        );
+        const measure = () =>
+          vpPage.evaluate(() => {
+            const frame = document.querySelector('.GeoGebraFrame');
+            const r = frame.getBoundingClientRect();
+            return {
+              win: [Math.round(innerWidth), Math.round(innerHeight)],
+              frame: [Math.round(r.width), Math.round(r.height)],
+              border: getComputedStyle(frame).borderTopWidth,
+            };
+          });
+        await vpPage.waitForTimeout(500);
+        const m1 = await measure();
+        if (Math.abs(m1.frame[0] - m1.win[0]) > 2 || Math.abs(m1.frame[1] - m1.win[1]) > 2) {
+          fail(`应用未铺满视口：${JSON.stringify(m1)}`);
+        }
+        if (m1.border !== '0px') fail(`应用仍有边框：${JSON.stringify(m1)}`);
+        await vpPage.setViewportSize({ width: 1500, height: 950 });
+        await vpPage.waitForTimeout(700);
+        const m2 = await measure();
+        if (Math.abs(m2.frame[0] - 1500) > 2 || Math.abs(m2.frame[1] - 950) > 2) {
+          fail(`窗口放大后未跟随：${JSON.stringify(m2)}`);
+        }
+        await vpPage.setViewportSize({ width: 390, height: 460 });
+        await vpPage.waitForTimeout(700);
+        const m3 = await measure();
+        if (Math.abs(m3.frame[0] - 390) > 2 || Math.abs(m3.frame[1] - 460) > 2) {
+          fail(`窗口缩小时未跟随：${JSON.stringify(m3)}`);
+        }
+        const val = await vpPage.evaluate(() => {
+          window.ggbApplet.evalCommand('vp_a=6*7');
+          return window.ggbApplet.getValue('vp_a');
+        });
+        if (val !== 42) fail(`缩放后计算异常：${val}`);
+        log(`视口铺满/缩放检查通过（${m1.frame.join('x')} → ${m2.frame.join('x')} → ${m3.frame.join('x')}，无边框）`);
+      } finally {
+        await vpCtx.close().catch(() => {});
+      }
+    }
 
     // 3) PWA 离线检查
     {

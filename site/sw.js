@@ -20,7 +20,8 @@ const SHELL_URLS = [
   '/icons/icon-512.png',
   '/icons/icon-maskable-512.png',
   '/icons/apple-touch-icon.png',
-  `/vendor/geogebra/${GGB_VERSION}/deployggb.js`,
+  `/vendor/geogebra/${GGB_VERSION}/HTML5/5.0/web3d/js/properties_keys_zh-CN.js`,
+  `/vendor/geogebra/${GGB_VERSION}/HTML5/5.0/web3d/web3d.nocache.js`,
   ...APP_PATHS,
 ];
 const vendorInflight = new Map();
