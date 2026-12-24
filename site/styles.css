@@ -333,21 +333,22 @@ a {
 }
 
 .app-bar {
-  position: fixed;
-  top: calc(6px + env(safe-area-inset-top));
-  left: 50%;
-  transform: translateX(-50%);
+  position: absolute;
+  right: calc(6px + env(safe-area-inset-right));
+  top: 50%;
+  transform: translateY(-50%);
   z-index: 20;
   display: inline-flex;
+  flex-direction: column;
   align-items: center;
   gap: 2px;
   padding: 3px;
-  border-radius: 999px;
+  border-radius: 14px;
   border: 1px solid rgba(15, 23, 42, 0.12);
   background: rgba(255, 255, 255, 0.82);
   backdrop-filter: blur(8px);
   box-shadow: 0 2px 10px rgba(15, 23, 42, 0.14);
-  opacity: 0.68;
+  opacity: 0.62;
   transition: opacity 0.15s ease;
 }
 
@@ -356,13 +357,18 @@ a {
   opacity: 1;
 }
 
+.app-bar-txt {
+  display: none;
+}
+
 .app-bar-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 4px;
-  height: 30px;
-  padding: 0 10px;
+  width: 32px;
+  height: 32px;
+  padding: 0;
   border: 0;
   border-radius: 999px;
   background: transparent;
@@ -750,18 +756,7 @@ a {
   }
 
   .app-bar {
-    top: calc(5px + env(safe-area-inset-top));
-    opacity: 0.82;
-  }
-
-  .app-bar-btn {
-    width: 32px;
-    height: 30px;
-    padding: 0;
-  }
-
-  .app-bar-txt {
-    display: none;
+    opacity: 0.78;
   }
 }
 
