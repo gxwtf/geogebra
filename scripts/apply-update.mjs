@@ -335,7 +335,10 @@ function doRollback(releaseArg) {
   const releases = listReleases();
   let target = null;
   if (releaseArg) {
-    target = releases.find((r) => r.name === releaseArg) || releases.find((r) => r.name.endsWith(`-${releaseArg}`));
+    target =
+      releases.find((r) => r.name === releaseArg) ||
+      releases.find((r) => r.name.endsWith(`-${releaseArg}`)) ||
+      releases.find((r) => r.name.startsWith(`${releaseArg}-`));
     if (!target) throw new Error(`找不到版本：${releaseArg}。可用版本：${releases.map((r) => r.name).join(', ')}`);
   } else {
     target = releases.find((r) => !r.isCurrent && r.name !== current?.releaseName);
@@ -376,7 +379,13 @@ function doRollback(releaseArg) {
     mode: 'static',
     rollback_from: current?.releaseName || 'none',
   });
-  writeState({ ...readState(), lastRollback: { at: nowIso(), release: target.name, ggbVersion: target.ggbVersion } });
+  writeState({
+    ...readState(),
+    ggbVersion: target.ggbVersion,
+    release: target.name,
+    updatedAt: nowIso(),
+    lastRollback: { at: nowIso(), release: target.name, ggbVersion: target.ggbVersion },
+  });
   log(`回滚成功：${target.name}（GeoGebra ${target.ggbVersion}）`);
 }
 
