@@ -1,0 +1,13 @@
+{
+  "name": "gxgeogebra",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "广学 GeoGebra PWA：自托管 GeoGebra Math Apps Bundle + 本地作品库",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "check-update": "bash scripts/check-update.sh",
+    "apply-update": "bash scripts/apply-update.sh",
+    "make-icons": "python3 scripts/tools/make-icons.py"
+  }
+}

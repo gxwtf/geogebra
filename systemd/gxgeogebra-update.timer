@@ -1,0 +1,13 @@
+[Unit]
+Description=每晚检查并自动更新 GeoGebra Math Apps Bundle
+Documentation=https://github.com/gxwtf/geogebra
+
+[Timer]
+OnCalendar=*-*-* 04:15:00
+RandomizedDelaySec=5min
+AccuracySec=1min
+Persistent=true
+Unit=gxgeogebra-update.service
+
+[Install]
+WantedBy=timers.target

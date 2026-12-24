@@ -1,0 +1,12 @@
+# 运行时产物（从上游下载的 GeoGebra bundle、构建产物、缓存、日志）
+vendor/
+dist/
+releases/
+.cache/
+logs/
+acme/
+
+# 依赖 / 编辑器
+node_modules/
+.DS_Store
+*.swp

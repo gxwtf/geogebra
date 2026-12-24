@@ -1,0 +1,12 @@
+[
+  { "id": "classic", "label": "经典版" },
+  { "id": "graphing", "label": "图形计算器" },
+  { "id": "geometry", "label": "几何" },
+  { "id": "3d", "label": "3D 计算器" },
+  { "id": "cas", "label": "CAS 计算器" },
+  { "id": "spreadsheet", "label": "表格" },
+  { "id": "probability", "label": "概率" },
+  { "id": "scientific", "label": "科学计算器" },
+  { "id": "notes", "label": "笔记" },
+  { "id": "suite", "label": "计算器套件" }
+]
