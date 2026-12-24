@@ -36,7 +36,7 @@ function renderAppCard(app) {
   const iconBase = app.icon || 'geogebra';
   return `<a class="app-card" href="/${encodeURIComponent(app.id)}/" data-app="${escapeHtml(app.id)}" aria-label="打开 ${escapeHtml(app.label)}">
   <div class="app-card-top">
-    <img class="app-icon" src="/icons/${escapeHtml(iconBase)}-192.png" alt="" width="46" height="46" loading="lazy">
+    <img class="app-icon" src="/icons/${escapeHtml(iconBase)}-192.png" alt="" width="46" height="46">
     <h2>${escapeHtml(app.label)}</h2>
   </div>
   <p class="app-card-desc">${escapeHtml(app.desc || '')}</p>
