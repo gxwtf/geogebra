@@ -25,7 +25,7 @@ site/                        页面模板与静态资源（随仓库提交）
   sw.js                      Service Worker 模板（构建时注入版本、缓存名、应用页面路径）
   manifest.webmanifest       PWA 清单
   apps.json                  应用列表（id / 中文名 / 徽标 / 描述；构建与冒烟共用）
-  icons/                     PWA 图标（自己绘制，不使用 GeoGebra 官方 logo）
+  icons/                    PWA 与应用图标（全部取自 GeoGebra 官网 /apps/icons/，含来源说明 README）
 scripts/
   check-update.sh / .mjs     只检查上游最新版本，不下载不部署
   apply-update.sh / .mjs     下载 → 解压校验 → 构建 → 冒烟 → 切换 → 清理/回滚
@@ -33,7 +33,6 @@ scripts/
   smoke.mjs                  发布前冒烟（静态基线、应用选择页、全部 app、PWA 离线）
   deploy-smoke.sh            线上基线冒烟（可接发布流程）
   install-systemd-user.sh    安装用户级 systemd timer
-  tools/make-icons.py        重新生成 PWA PNG 图标（开发用）
   lib/common.mjs             路径、版本比较、上游解析等公共代码
 systemd/
   gxgeogebra-update.service  oneshot 更新任务（由 timer 触发，非常驻）
@@ -212,4 +211,4 @@ scripts/install-systemd-user.sh
 - 本仓库的自写页面模板与脚本用于托管 GeoGebra 应用。
 - 运行时会从官方下载 [GeoGebra Math Apps Bundle](https://download.geogebra.org/package/geogebra-math-apps-bundle)，其使用受 [GeoGebra License](https://www.geogebra.org/license) 约束：**仅限非商业用途**，需署名（名称、版权声明与官网链接，官方要求版权声明为 `Made with GeoGebra®`）；语言文件、界面图像/样式等另有 CC BY-NC-SA 4.0 条款。商业用途需联系 GeoGebra 获取商业许可。
 - 应用选择页页脚保留了 `Made with GeoGebra®` 与 License 链接。
-- 上游 bundle 不提交到本仓库；PWA 图标为本项目自行绘制，不使用 GeoGebra 官方 logo。
+- 上游 bundle 不提交到本仓库；`site/icons/` 下的图标取自 GeoGebra 官网 `/apps/icons/`（来源见 `site/icons/README.md`），属于 GeoGebra 界面图像资源，同样按 GeoGebra 非商业许可 / CC BY-NC-SA 4.0 使用。官网未提供独立图标的 classic / spreadsheet / probability 使用官方 GeoGebra 主图标。

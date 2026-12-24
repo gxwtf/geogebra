@@ -148,37 +148,13 @@ a {
   gap: 12px;
 }
 
-.app-badge {
+.app-icon {
   flex: none;
   width: 46px;
   height: 46px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 13px;
-  color: #fff;
-  font-weight: 700;
-  font-size: 17px;
-  letter-spacing: 0.2px;
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22);
-  background: linear-gradient(135deg, var(--brand), #42a5f5);
-}
-
-.app-card[data-app="classic"] .app-badge { background: linear-gradient(135deg, #1565c0, #42a5f5); }
-.app-card[data-app="graphing"] .app-badge { background: linear-gradient(135deg, #2e7d32, #66bb6a); }
-.app-card[data-app="geometry"] .app-badge { background: linear-gradient(135deg, #6a1b9a, #ab47bc); }
-.app-card[data-app="3d"] .app-badge { background: linear-gradient(135deg, #e65100, #ffa726); }
-.app-card[data-app="cas"] .app-badge { background: linear-gradient(135deg, #00838f, #26c6da); }
-.app-card[data-app="spreadsheet"] .app-badge { background: linear-gradient(135deg, #ad1457, #ec407a); }
-.app-card[data-app="probability"] .app-badge { background: linear-gradient(135deg, #4527a0, #7e57c2); }
-.app-card[data-app="scientific"] .app-badge { background: linear-gradient(135deg, #37474f, #607d8b); }
-.app-card[data-app="notes"] .app-badge { background: linear-gradient(135deg, #c62828, #ef5350); }
-.app-card[data-app="suite"] .app-badge { background: linear-gradient(135deg, #0d47a1, #5c6bc0); }
-
-.app-card[data-app="suite"] .app-badge,
-.app-card[data-app="cas"] .app-badge,
-.app-card[data-app="3d"] .app-badge {
-  font-size: 14px;
+  display: block;
+  object-fit: contain;
+  border-radius: 10px;
 }
 
 .app-card h2 {
@@ -270,11 +246,10 @@ a {
     border-radius: 13px;
   }
 
-  .app-badge {
+  .app-icon {
     width: 40px;
     height: 40px;
-    border-radius: 11px;
-    font-size: 15px;
+    border-radius: 9px;
   }
 
   .app-card h2 {

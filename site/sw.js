@@ -10,16 +10,13 @@ const CACHE_NAME = '__CACHE_NAME__';
 const CACHE_PREFIX = 'gxgeogebra-';
 const GGB_VERSION = '__GGB_VERSION__';
 const APP_PATHS = __APP_PATHS__;
+const ICON_PATHS = __ICON_PATHS__;
 const SHELL_URLS = [
   '/',
   '/index.html',
   '/styles.css',
   '/manifest.webmanifest',
-  '/icons/icon.svg',
-  '/icons/icon-192.png',
-  '/icons/icon-512.png',
-  '/icons/icon-maskable-512.png',
-  '/icons/apple-touch-icon.png',
+  ...ICON_PATHS,
   `/vendor/geogebra/${GGB_VERSION}/HTML5/5.0/web3d/js/properties_keys_zh-CN.js`,
   `/vendor/geogebra/${GGB_VERSION}/HTML5/5.0/web3d/web3d.nocache.js`,
   ...APP_PATHS,
